@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#f6f3ec"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Presentation</title>
+<style>
+:root{--p:#29483c;--head:Georgia,"Times New Roman",serif}*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overscroll-behavior:none}body{font:16px Arial,sans-serif;background:#f6f3ec;color:#1f2b26;display:grid;place-items:center;padding:20px}
+form{width:min(380px,100%);background:#fffdf8;border:1px solid #dcddd2;border-radius:16px;padding:34px 30px}
+img{display:block;max-width:180px;max-height:60px;margin:0 0 18px}h1{font:400 30px var(--head);margin:0 0 4px}p{margin:0 0 22px;color:#5b655f}
+label{display:block;font-weight:700;font-size:14px;margin:0 0 14px}input{display:block;width:100%;height:48px;margin-top:6px;border:1px solid #a9b0a6;border-radius:10px;padding:0 14px;font:16px Arial;background:#fff;color:inherit}
+button{width:100%;height:50px;border:0;border-radius:999px;background:var(--p);color:#fff;font:700 16px Arial;cursor:pointer;margin-top:6px}button:disabled{opacity:.6}
+input:focus-visible,button:focus-visible{outline:3px solid var(--p);outline-offset:2px}#err{color:#a32018;font-size:14px;margin:14px 0 0;min-height:18px}
+.pwrap{position:relative;margin:-8px 0 14px}.pwrap input{margin-top:0;padding-right:78px}#eye{position:absolute;right:2px;top:2px;width:68px;height:44px;margin:0;background:none;color:var(--p);font-size:14px;border-radius:8px}
+#show{position:fixed;inset:0;width:100%;height:100%;border:0;background:#f6f3ec}
+</style></head><body>
+<form id="f"><img id="logo" alt="" hidden><h1 id="t">Welcome</h1><p>Log in to open the presentation.</p>
+<label>Login<input id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+<label for="pw">Password</label><div class="pwrap"><input id="pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="button" id="eye" aria-controls="pw" aria-label="Show password">Show</button></div>
+<button id="b">Log in</button><p id="err" role="alert"></p></form>
+<script>
+const CFG = {"salt":"265c1d71e2a56b6025a113ec891d4866","iter":600000}, $ = (i) => document.getElementById(i), HOURS = 12;
+const unhex = (h) => new Uint8Array(h.match(/../g).map((x) => parseInt(x, 16)));
+// brand on the login, from the link only
+const COL = { comfort: '#29483c', sunrise: '#b85b1d', northline: '#2453a6', tidewater: '#006da8' };
+let P = {}; try { const h = location.hash.slice(1); if (h.startsWith('p=')) { const b = atob(h.slice(2).replace(/-/g, '+').replace(/_/g, '/')); P = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, (c) => c.charCodeAt(0)))) || {}; } else P = { brand: h }; } catch (e) {}
+const dark = (h) => { let c = h.slice(1).match(/../g).map((x) => parseInt(x, 16)); const l = (c) => c.map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0); while (1.05 / (l(c) + .05) < 4.8) c = c.map((v) => Math.floor(v * .92)); return 'rgb(' + c + ')'; };
+const col = /^#[0-9a-f]{6}$/i.test(P.pri || '') ? P.pri : Object.hasOwn(COL, P.brand || '') ? COL[P.brand] : COL.comfort;
+document.documentElement.style.setProperty('--p', dark(col));
+if (typeof P.name === 'string' && P.name) { $('t').textContent = P.name.slice(0, 32); document.title = P.name.slice(0, 32); }
+if (/^data:image\/(png|webp|jpeg);base64,/.test(P.logo || '')) { $('logo').src = P.logo; $('logo').hidden = false; }
+const db = () => new Promise((ok, no) => { const r = indexedDB.open('show', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const store = async (m, ...a) => { const d = await db(); const v = await new Promise((ok, no) => { const t = d.transaction('k', 'readwrite'), r = t.objectStore('k')[m](...a); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); }); d.close(); return v; };
+async function sw() {
+  if (!('serviceWorker' in navigator)) throw new Error('nosw');
+  await navigator.serviceWorker.register('sw.js'); const r = await navigator.serviceWorker.ready;
+  if (!navigator.serviceWorker.controller) await new Promise((ok) => { navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }); r.active.postMessage('claim'); setTimeout(ok, 4000); });
+  if (!navigator.serviceWorker.controller) throw new Error('nosw');
+}
+async function open() { await sw(); const i = document.createElement('iframe'); i.id = 'show'; i.title = 'Presentation'; i.allow = 'fullscreen'; i.src = 'v/show.html' + location.hash; document.body.appendChild(i); $('f').hidden = true; i.onload = () => i.contentWindow.focus(); }
+window.addEventListener('message', async (e) => { const i = $('show'); if (!i || e.source !== i.contentWindow || e.origin !== location.origin) return; if (e.data === 'logout') { await store('clear'); location.reload(); } });
+const reveal = (on) => { $('pw').type = on ? 'text' : 'password'; $('eye').textContent = on ? 'Hide' : 'Show'; $('eye').setAttribute('aria-label', on ? 'Hide password' : 'Show password'); };
+$('eye').onclick = () => reveal($('pw').type === 'password');
+const fail = (e) => { $('err').textContent = e && e.message === 'nosw' ? 'This browser window can’t open the presentation. Use a normal (not private) window in an up-to-date Chrome, Safari or Edge.' : 'Something went wrong. Check the connection and try again.'; };
+$('f').onsubmit = async (e) => {
+  e.preventDefault(); $('b').disabled = true; $('b').textContent = 'Checking…'; $('err').textContent = '';
+  try {
+    if (!crypto.subtle) throw new Error('nosw');
+    const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode($('u').value.trim().toLowerCase() + '\n' + $('pw').value.trim().toLowerCase()), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(CFG.salt), iterations: CFG.iter }, raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(CFG.salt + 'check')))].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 32);
+    const r = await fetch('x/' + h + '.bin'); if (!r.ok) throw new Error('net'); const b = new Uint8Array(await r.arrayBuffer());
+    let ok = true; try { await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12)); } catch (x) { ok = false; }
+    if (!ok) { $('err').textContent = 'That login or password isn’t right.'; $('pw').select(); } else { await store('clear'); await store('put', { key, until: Date.now() + HOURS * 36e5 }, CFG.salt); await open(); $('pw').value = ''; reveal(false); }
+  } catch (x) { fail(x); }
+  $('b').disabled = false; $('b').textContent = 'Log in';
+};
+(async () => { try { const v = await store('get', CFG.salt); if (v && v.until > Date.now()) { await open(); return; } if (v) await store('clear'); } catch (e) {} $('u').focus(); })();
+</script></body></html>
