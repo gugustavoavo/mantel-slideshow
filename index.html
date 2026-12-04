@@ -29,7 +29,11 @@ const db = () => new Promise((ok, no) => { const r = indexedDB.open('show', 1); 
 const store = async (m, ...a) => { const d = await db(); const v = await new Promise((ok, no) => { const t = d.transaction('k', 'readwrite'), r = t.objectStore('k')[m](...a); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); }); d.close(); return v; };
 async function sw() {
   if (!('serviceWorker' in navigator)) throw new Error('nosw');
-  await navigator.serviceWorker.register('sw.js'); const r = await navigator.serviceWorker.ready;
+  const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  await reg.update().catch(() => {});
+  const next = reg.installing || reg.waiting; // after a publish, wait for the new worker: the old one may not read the stored key
+  if (next && next.state !== 'activated') await new Promise((ok) => { next.addEventListener('statechange', () => { if (next.state === 'activated' || next.state === 'redundant') ok(); }); setTimeout(ok, 8000); });
+  const r = await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) await new Promise((ok) => { navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }); r.active.postMessage('claim'); setTimeout(ok, 4000); });
   if (!navigator.serviceWorker.controller) throw new Error('nosw');
 }
@@ -42,14 +46,16 @@ $('f').onsubmit = async (e) => {
   e.preventDefault(); $('b').disabled = true; $('b').textContent = 'Checking…'; $('err').textContent = '';
   try {
     if (!crypto.subtle) throw new Error('nosw');
-    const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode($('u').value.trim().toLowerCase() + '\n' + $('pw').value.trim().toLowerCase()), 'PBKDF2', false, ['deriveKey']);
-    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(CFG.salt), iterations: CFG.iter }, raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode($('u').value.trim().toLowerCase() + '\n' + $('pw').value.trim().toLowerCase()), 'PBKDF2', false, ['deriveBits']);
+    // the derived key is stored as plain bytes: mobile Safari's service worker cannot read back a stored CryptoKey
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(CFG.salt), iterations: CFG.iter }, raw, 256);
+    const key = await crypto.subtle.importKey('raw', bits, 'AES-GCM', false, ['decrypt']);
     const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(CFG.salt + 'check')))].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 32);
     const r = await fetch('x/' + h + '.bin'); if (!r.ok) throw new Error('net'); const b = new Uint8Array(await r.arrayBuffer());
     let ok = true; try { await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12)); } catch (x) { ok = false; }
-    if (!ok) { $('err').textContent = 'That login or password isn’t right.'; $('pw').select(); } else { await store('clear'); await store('put', { key, until: Date.now() + HOURS * 36e5 }, CFG.salt); await open(); $('pw').value = ''; reveal(false); }
+    if (!ok) { $('err').textContent = 'That login or password isn’t right.'; $('pw').select(); } else { await store('clear'); await store('put', { raw: bits, until: Date.now() + HOURS * 36e5 }, CFG.salt); await open(); $('pw').value = ''; reveal(false); }
   } catch (x) { fail(x); }
   $('b').disabled = false; $('b').textContent = 'Log in';
 };
-(async () => { try { const v = await store('get', CFG.salt); if (v && v.until > Date.now()) { await open(); return; } if (v) await store('clear'); } catch (e) {} $('u').focus(); })();
+(async () => { try { const v = await store('get', CFG.salt); if (v && v.raw && v.until > Date.now()) { await open(); return; } if (v) await store('clear'); } catch (e) {} $('u').focus(); })();
 </script></body></html>

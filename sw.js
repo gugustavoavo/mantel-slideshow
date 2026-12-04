@@ -2,7 +2,7 @@
 const CFG = {"salt":"265c1d71e2a56b6025a113ec891d4866","iter":600000};
 const T = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2', mp4: 'video/mp4' };
 const db = () => new Promise((ok, no) => { const r = indexedDB.open('show', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-const getKey = async () => { const d = await db(); const v = await new Promise((ok) => { const r = d.transaction('k').objectStore('k').get(CFG.salt); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); d.close(); return v && v.until > Date.now() ? v.key : null; };
+const getKey = async () => { const d = await db(); const v = await new Promise((ok) => { const r = d.transaction('k').objectStore('k').get(CFG.salt); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); d.close(); return v && v.raw && v.until > Date.now() ? crypto.subtle.importKey('raw', v.raw, 'AES-GCM', false, ['decrypt']) : null; };
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
