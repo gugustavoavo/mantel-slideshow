@@ -17,6 +17,11 @@ self.addEventListener('fetch', (e) => {
     const r = await fetch(new URL('x/' + id + '.bin', self.registration.scope), { cache: 'no-cache' }); if (!r.ok) return new Response('Not found', { status: 404 });
     const b = new Uint8Array(await r.arrayBuffer());
     const out = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12));
-    return new Response(out, { headers: { 'Content-Type': T[p.split('.').pop().toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' } });
+    const rg = /^bytes=(\d*)-(\d*)$/.exec(e.request.headers.get('range') || ''), ct = T[p.split('.').pop().toLowerCase()] || 'application/octet-stream';
+    if (rg && (rg[1] || rg[2]) && /\.(mp4|webm|mov|mp3)$/i.test(p)) { const n = out.byteLength, s0 = rg[1] ? +rg[1] : Math.max(0, n - +rg[2]), e0 = rg[1] && rg[2] ? Math.min(+rg[2], n - 1) : n - 1; // Safari asks for video in pieces
+      if (s0 > e0 || s0 >= n) return new Response('', { status: 416, headers: { 'Content-Range': 'bytes */' + n } });
+      return new Response(out.slice(s0, e0 + 1), { status: 206, headers: { 'Content-Type': ct, 'Content-Range': 'bytes ' + s0 + '-' + e0 + '/' + n, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' } }); }
+    const head = new Uint8Array(out, 0, Math.min(2, out.byteLength)), packed = /\.(html|js|css|json|svg)$/i.test(p) && head[0] === 0x1f && head[1] === 0x8b; // build.mjs gzips text before encrypting
+    return new Response(packed ? new Response(out).body.pipeThrough(new DecompressionStream('gzip')) : out, { headers: { 'Content-Type': T[p.split('.').pop().toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' } });
   })().catch(() => new Response('Could not load', { status: 500 })));
 });
